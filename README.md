@@ -1,26 +1,35 @@
-# Signup Automation: Authorized Partner
+# Authorized Partner Signup Automation
 
-Automates the full agent signup flow on https://authorized-partner.vercel.app/ with Puppeteer. No manual input is needed at any step, including email OTP verification.
+This project automates the signup process on [Authorized Partner](https://authorized-partner.vercel.app/) using Puppeteer.
 
-## What it automates
+The script creates a temporary email address, fills in the registration forms, retrieves the OTP from the mailbox, and continues through the agency, experience, and verification sections.
 
-| Step | Page | Action |
-|------|------|--------|
-| 1 | Landing | Click **Join Us Now**, accept terms, click **Continue** |
-| 2 | Set up your Account | Fill name, email (temporary mailbox), phone, password, confirm password, then submit |
-| 3 | OTP verification | Read the OTP from the temporary mailbox, enter it, submit |
-| 4 | Agency Details | Fill agency name, role, email, website, address; keep region **Nepal**; click Next |
-| 5 | Professional Experience | Select years of experience, fill students recruited, focus area and success metric, tick services, click Next |
-| 6 | Verification and Preferences | Fill registration number and certification, select preferred country, tick institution types, upload a generated PDF, click **Submit** |
+I also added screenshots during the run so it is easier to see which steps completed and where something went wrong.
 
-## Prerequisites
+## What the script does
 
-- Node.js 18 or later (the mailbox helper uses the built-in `fetch`)
+The automation follows the same flow as a user going through the signup process:
+
+1. Opens the website and starts registration.
+2. Accepts the terms and fills in the account details.
+3. Creates a temporary mailbox using Mail.tm.
+4. Retrieves the OTP from the mailbox and enters it.
+5. Fills in the agency details and checks that Nepal is selected as the region.
+6. Completes the professional experience section.
+7. Fills in the verification details and selects the preferred country and institution types.
+8. Generates a sample PDF and uploads it to the document upload fields.
+9. Submits the final form and saves screenshots of the run.
+
+## Requirements
+
+- Node.js 18 or later
 - npm
-- Google Chrome or Chromium (Puppeteer downloads Chromium on install)
-- Internet access (the site and the Mail.tm API)
+- Internet connection
+- Puppeteer and its browser dependencies
 
-## Setup
+## Installation
+
+Clone the repository and install the dependencies:
 
 ```bash
 git clone https://github.com/priyansha179/vrit-qa-task
@@ -28,86 +37,109 @@ cd vrit-qa-task
 npm install
 ```
 
-Dependencies used:
-
-| Package | Purpose |
-|---------|---------|
-| `puppeteer` | Browser automation |
-| `@faker-js/faker` (v8+) | Random test data |
-| `pdf-lib` | Generates the dummy PDF for the document upload |
-
-Helper modules in the repo:
-
-- `create_mailbox.js` creates a temporary mailbox through the [Mail.tm](https://mail.tm) API (`https://api.mail.tm`) and returns its address and auth token. No API key or account is needed.
-- `otp_helper.js` polls that mailbox and returns the 6-digit OTP.
-- `report_generator.js` builds the PDF report at the end of a run (see [Output report](#output-report)).
-
-## How to run
+## Running the automation
 
 ```bash
 node signup_automation_script.js
 ```
 
-The browser opens in headed mode and the script runs all steps on its own. Progress is logged to the console. When it finishes, the browser stays open so the final page can be inspected.
+The browser runs in visible mode, so the signup process can be watched while the script executes.
 
-An exit code of `1` means the run failed. The error is printed to the console.
+The test data is generated automatically. A new temporary email address is created for each run.
 
-## Output report
+The script uses its default test password.
 
-After the final Submit, the script saves a PDF report for the user it just registered to the `reports/` folder (created automatically):
+## Project files
 
+| File | Purpose |
+|---|---|
+| `signup_automation_script.js` | Main Puppeteer automation |
+| `create_mailbox.js` | Creates a temporary Mail.tm mailbox |
+| `otp_helper.js` | Checks the mailbox and retrieves the OTP |
+| `screenshot_helper.js` | Saves screenshots and execution metadata |
+
+## Screenshots and execution details
+
+Each run creates a separate folder inside `screenshots/`.
+
+For example:
+
+```text
+screenshots/
+└── signup_<timestamp>/
+    ├── 01-landing-page.png
+    ├── 02-terms-accepted.png
+    ├── 03-account-registration-filled.png
+    ├── 04-otp-verification.png
+    ├── 05-otp-entered.png
+    ├── 06-agency-details-filled.png
+    ├── 07-agency-details-submitted.png
+    ├── 08-professional-experience-filled.png
+    ├── 09-professional-experience-submitted.png
+    ├── 10-verification-preferences-filled.png
+    ├── 11-final-submission.png
+    └── metadata.json
 ```
-reports/signup_report_<timestamp>.pdf
-```
 
-The report contains:
+If the script fails, it attempts to save an additional `failure-state` screenshot.
 
-- Run status (`SUCCESS`, or `COMPLETED WITH VISIBLE ERRORS` if the page shows validation errors after Submit), start and finish time, and the final URL
-- Account details, including the Mail.tm email, phone, password and the OTP used
-- Agency details, professional experience, and verification and preference values
-- Name of the uploaded document
-- Steps completed
-- A screenshot of the final page
+The metadata file records the generated test details, execution status, timestamps, final URL, and any visible errors found on the page.
 
-A new report is created on every run, so each one matches one generated user. A sample report from a successful run is included in `reports/` as evidence.
+Screenshots are useful when checking whether the automation reached the expected page or whether a form interaction failed.
+
+## A few implementation details
+
+**OTP verification**
+
+The script records when the registration form is submitted and passes that timestamp to the OTP helper. This helps avoid picking up an older email.
+
+**Dropdowns**
+
+The website uses custom dropdown components. The script checks their expanded state and verifies the selected value instead of assuming that a click worked.
+
+**Region selection**
+
+Nepal can already be selected when the agency form loads. The script checks the current selection before trying to select it again, avoiding an accidental deselection.
+
+**Checkboxes**
+
+The automation checks the current state of each checkbox before clicking it. This avoids switching off an option that is already selected.
+
+**Document upload**
+
+A sample PDF is generated during the run and uploaded through the available file inputs. It is test data, not an actual business registration document.
+
+**Failure handling**
+
+If an error occurs, the script records the error and tries to capture the current page. This makes it easier to investigate failures without having to reproduce the exact step immediately.
 
 ## Test data
 
-All data is generated on each run, so no accounts or credentials need to be prepared.
+The script generates random names, phone numbers, agency details, and registration numbers using Faker.
 
-| Field | Value |
-|-------|-------|
-| Name | Random (faker) |
-| Email | New temporary Mail.tm mailbox each run (`testuser<timestamp>@<mail.tm domain>`) |
-| Phone | `9863` + 6 random digits |
-| Password / Confirm password | `Test@12345` |
-| Agency name, role, address | Random (faker) |
-| Agency website | Random `www.<domain>` (faker) |
-| Region of Operation | Nepal (preselected by the site) |
-| Years of experience | 5 years |
-| Students recruited annually | Random 10 to 500 |
-| Focus area | Undergraduate admissions to Canada |
-| Success metric | Random 60 to 99 |
-| Preferred country | Canada |
-| Business registration number | Random 8 digits |
-| Uploaded document | One-page PDF generated at runtime in the OS temp folder |
+Some fields use fixed values to keep the test consistent:
 
-## Notes on how it works
+- Region: Nepal
+- Years of experience: 5 years
+- Focus area: Undergraduate admissions to Canada
+- Preferred country: Canada
+- Certification details: ICEF Certified Education Agent
 
-- OTP: the script records the time the registration form is submitted and only accepts an OTP email received after it, so old emails are ignored.
-- Dropdowns and checkboxes are Radix UI components, not native elements. The script reads `aria-checked` and `aria-expanded` to verify state.
-- Region and Preferred Countries are multi-selects that stay open after a click, so the script closes them with `Escape`. Nepal is preselected, so it is not clicked again (that would deselect it).
-- Each step waits for an element on the next page before continuing, instead of using fixed delays.
+The generated information is intended for testing only.
 
-## Troubleshooting
+## Notes
 
-- **OTP timeout:** Mail.tm may be slow, rate-limited or down. Re-run the script.
-- **Selector not found:** the site markup may have changed. The error shows which step failed.
-- **Upload rejected:** the script uploads a PDF. Allowed types on the site are images, PDF, Word, Excel, PowerPoint, TXT and CSV, up to 5MB.
+- Mail.tm and the target website may occasionally respond slowly or apply rate limits.
+- Repeated signup attempts in a short period may result in HTTP 429 responses.
+- If a selector stops working, the website's frontend markup may have changed.
+- The final status is marked as submitted but unconfirmed unless the website provides a clear success indicator. A missing validation error alone is not proof that the application was accepted.
+- Screenshots and metadata should be kept private because they may contain personal or registration information.
 
-## Environment
 
-- Language: JavaScript (Node.js)
-- Framework: Puppeteer
-- OS: Windows
-- Versions: run `node -v` and `npm ls puppeteer @faker-js/faker pdf-lib` to confirm
+## Technologies used
+
+- JavaScript / Node.js
+- Puppeteer
+- Faker
+- Mail.tm
+- pdf-lib

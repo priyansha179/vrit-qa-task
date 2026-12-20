@@ -6,13 +6,27 @@ const puppeteer = require("puppeteer");
 const { faker } = require("@faker-js/faker");
 const { createMailbox } = require("./create_mailbox");
 const { getOtp } = require("./otp_helper");
-const { generateReport } = require("./report_generator");
+const { createScreenshotSession } = require("./screenshot_helper");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 (async () => {
     let browser;
+    let page;
+
     const startedAt = new Date();
+    const screenshots = createScreenshotSession();
+
+    // Keep useful metadata available if the automation fails midway.
+    const metadata = {
+        status: "IN_PROGRESS",
+        startedAt: startedAt.toISOString(),
+        screenshotsFolder: screenshots.outputDir,
+        user: {},
+        agency: {},
+        experience: {},
+        errors: [],
+    };
 
     try {
         // --------------------------------------------------
@@ -46,6 +60,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             password,
         };
 
+        metadata.user = {
+            firstName,
+            lastName,
+            email,
+            phoneNumber,
+        };
+
         console.log("\nGenerated user details:");
         console.table(userData);
 
@@ -60,13 +81,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             defaultViewport: null,
         });
 
-        const page = await browser.newPage();
+        page = await browser.newPage();
 
         page.setDefaultTimeout(30000);
 
         await page.goto("https://authorized-partner.vercel.app/", {
             waitUntil: "networkidle2",
         });
+
+        await screenshots.capture(page, "landing-page");
 
         // --------------------------------------------------
         // 4. Click Join Us Now / Register
@@ -90,7 +113,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             visible: true,
         });
 
-        // Works for native checkboxes and Radix/shadcn button checkboxes
         const rememberChecked = await page.$eval("#remember", (element) =>
             typeof element.checked === "boolean"
                 ? element.checked
@@ -100,6 +122,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         if (!rememberChecked) {
             await page.click("#remember");
         }
+
+        await screenshots.capture(page, "terms-accepted");
 
         // --------------------------------------------------
         // 6. Click Continue
@@ -193,6 +217,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.table(registrationValues);
 
+        await screenshots.capture(page, "account-registration-filled");
+
         // --------------------------------------------------
         // 9. Submit registration form
         // --------------------------------------------------
@@ -218,6 +244,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log("OTP verification screen opened.");
 
+        await screenshots.capture(page, "otp-verification");
+
         // --------------------------------------------------
         // 11. Retrieve OTP from temporary mailbox
         // --------------------------------------------------
@@ -230,7 +258,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             after: submittedAt,
         });
 
-        console.log("OTP received:", otp);
+        console.log("OTP received.");
 
         // --------------------------------------------------
         // 12. Enter OTP
@@ -250,8 +278,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             otpSelector
         );
 
+        await screenshots.capture(page, "otp-entered");
+
         // --------------------------------------------------
-        // 13. Submit OTP (the form may auto-submit at 6 digits)
+        // 13. Submit OTP
         // --------------------------------------------------
 
         console.log("Submitting OTP...");
@@ -286,6 +316,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             agency_website: `www.${faker.internet.domainName()}`,
             agency_address: faker.location.streetAddress(),
         };
+
+        metadata.agency = { ...agencyData };
 
         console.log("\nGenerated agency details:");
         console.table(agencyData);
@@ -326,7 +358,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         await page.click(regionButtonSelector);
 
-        // Wait for the Radix dialog to open
         await page.waitForFunction(
             () => {
                 const dialog = document.querySelector(
@@ -340,7 +371,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         const dialogSelector = 'div[role="dialog"][id^="radix-"]';
 
-        // Wait until region options are available
         await page.waitForFunction(
             () => {
                 const dialog = document.querySelector(
@@ -358,7 +388,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             { timeout: 15000 }
         );
 
-        // Read available regions
         const availableRegions = await page.$$eval(
             `${dialogSelector} div.cursor-pointer`,
             (elements) =>
@@ -379,7 +408,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             throw new Error(`Region "${desiredRegion}" was not found.`);
         }
 
-        // Find the exact region option
         const regionOptionXPath =
             `xpath/.//div[@role="dialog"]` +
             `//div[contains(@class,"cursor-pointer")]` +
@@ -398,8 +426,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             });
         });
 
-        // Region is a multi-select and Nepal is preselected, so clicking it
-        // would deselect it. Only click if it isn't already selected.
         const alreadySelected = await page.$eval(
             regionButtonSelector,
             (button, region) => button.innerText.includes(region),
@@ -412,10 +438,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             await regionOption.click();
         }
 
-        // A multi-select stays open after a click, so close it explicitly
         await page.keyboard.press("Escape");
 
-        // Verify dropdown closed
         await page.waitForFunction(
             () => {
                 const button = document.querySelector(
@@ -427,8 +451,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             { timeout: 15000 }
         );
 
-        const selectedRegion = await page.$eval(regionButtonSelector, (button) =>
-            button.innerText.trim()
+        const selectedRegion = await page.$eval(
+            regionButtonSelector,
+            (button) => button.innerText.trim()
         );
 
         console.log("Selected region:", selectedRegion);
@@ -476,6 +501,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         });
 
         console.table(agencyValues);
+
+        metadata.agency.region = selectedRegion;
+
+        await screenshots.capture(page, "agency-details-filled");
 
         // --------------------------------------------------
         // 19. Check form validation
@@ -538,7 +567,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const nextButtonXPath =
             'xpath/.//button[@type="submit" and normalize-space(.)="Next"]';
 
-        // Wait until Next exists and is enabled
         await page.waitForFunction(
             () => {
                 const button = [
@@ -554,7 +582,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             { timeout: 15000 }
         );
 
-        // Get a fresh button handle
         const [nextButton] = await page.$$(nextButtonXPath);
 
         if (!nextButton) {
@@ -590,11 +617,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log("Professional Experience page opened.");
 
+        await screenshots.capture(page, "agency-details-submitted");
+
         // --------------------------------------------------
         // 22. Fill Professional Experience form
         // --------------------------------------------------
 
-        // Years of Experience (Radix select)
         const yearsLabel = "5 years";
 
         await page.click('button[role="combobox"]');
@@ -634,13 +662,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             );
         }
 
-        // Text and number inputs
         const experienceData = {
             number_of_students_recruited_annually: String(
                 faker.number.int({ min: 10, max: 500 })
             ),
             focus_area: "Undergraduate admissions to Canada",
             success_metrics: String(faker.number.int({ min: 60, max: 99 })),
+        };
+
+        metadata.experience = {
+            ...experienceData,
+            years: selectedYears,
         };
 
         console.log("\nGenerated experience details:");
@@ -662,7 +694,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             console.log(`Filled: ${field}`);
         }
 
-        // Services Provided (Radix checkboxes): tick the first two
+        // Services Provided: tick the first two
         const serviceCheckboxes = await page.$$('button[role="checkbox"]');
 
         if (serviceCheckboxes.length === 0) {
@@ -670,7 +702,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         for (const checkbox of serviceCheckboxes.slice(0, 2)) {
-            await checkbox.click();
+            const checked = await checkbox.evaluate(
+                (element) => element.getAttribute("aria-checked") === "true"
+            );
+
+            if (!checked) {
+                await checkbox.click();
+            }
         }
 
         const serviceStates = await page.$$eval(
@@ -689,6 +727,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         if (!serviceStates.some((service) => service.checked === "true")) {
             throw new Error("No service checkbox was checked.");
         }
+
+        await screenshots.capture(page, "professional-experience-filled");
 
         // --------------------------------------------------
         // 23. Click Next on Professional Experience
@@ -744,11 +784,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log("Verification and Preferences page opened.");
 
+        await screenshots.capture(
+            page,
+            "professional-experience-submitted"
+        );
+
         // --------------------------------------------------
         // 25. Fill Verification and Preferences form
         // --------------------------------------------------
 
-        // Business registration number
         const registrationNumber = faker.string.numeric(8);
 
         await page.click('input[name="business_registration_number"]');
@@ -760,7 +804,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log("Filled: business_registration_number");
 
-        // Certification details (optional)
         await page.click('input[name="certification_details"]');
         await page.type(
             'input[name="certification_details"]',
@@ -770,7 +813,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log("Filled: certification_details");
 
-        // Preferred Countries (multi-select popover, same as Region)
+        // Preferred Countries
         const countryButtonSelector = 'button[role="combobox"]';
         const desiredCountry = "Canada";
 
@@ -797,8 +840,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         const [countryOption] = await page.$$(
             `xpath/.//div[@role="dialog"]` +
-                `//div[contains(@class,"cursor-pointer")]` +
-                `[.//span[normalize-space(.)="${desiredCountry}"]]`
+            `//div[contains(@class,"cursor-pointer")]` +
+            `[.//span[normalize-space(.)="${desiredCountry}"]]`
         );
 
         if (!countryOption) {
@@ -814,7 +857,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         await countryOption.click();
 
-        // Multi-select stays open, so close it explicitly
         await page.keyboard.press("Escape");
 
         await page.waitForFunction(
@@ -838,17 +880,21 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             );
         }
 
-        // Preferred Institution Types (Radix checkboxes): tick the first two
-        const institutionCheckboxes = await page.$$(
-            'button[role="checkbox"]'
-        );
+        // Preferred Institution Types: tick the first two
+        const institutionCheckboxes = await page.$$('button[role="checkbox"]');
 
         if (institutionCheckboxes.length === 0) {
             throw new Error("No institution type checkboxes were found.");
         }
 
         for (const checkbox of institutionCheckboxes.slice(0, 2)) {
-            await checkbox.click();
+            const checked = await checkbox.evaluate(
+                (element) => element.getAttribute("aria-checked") === "true"
+            );
+
+            if (!checked) {
+                await checkbox.click();
+            }
         }
 
         const institutionStates = await page.$$eval(
@@ -868,7 +914,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             throw new Error("No institution type checkbox was checked.");
         }
 
-        // Business documents: create a small dummy file and upload it
+        // --------------------------------------------------
+        // 26. Create and upload dummy business document
+        // --------------------------------------------------
+
         const pdfDoc = await PDFDocument.create();
         const pdfPage = pdfDoc.addPage([595, 842]);
         const pdfFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -906,13 +955,28 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
         console.log(`Uploaded document to ${fileInputs.length} input(s).`);
 
-        // Give the UI a moment to process the uploads
         await page
             .waitForNetworkIdle({ idleTime: 1000, timeout: 10000 })
-            .catch(() => {});
+            .catch(() => { });
+
+        metadata.verification = {
+            registrationNumber,
+            certificationDetails: "ICEF Certified Education Agent",
+            preferredCountries: selectedCountries,
+            institutionTypes: institutionStates
+                .filter((item) => item.checked === "true")
+                .map((item) => item.type),
+            uploadedDocument: path.basename(documentPath),
+            uploadInputs: fileInputs.length,
+        };
+
+        await screenshots.capture(
+            page,
+            "verification-preferences-filled"
+        );
 
         // --------------------------------------------------
-        // 26. Click Submit
+        // 27. Click Submit
         // --------------------------------------------------
 
         console.log("\nChecking Submit button...");
@@ -953,12 +1017,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         console.log("Clicked Submit.");
 
         // --------------------------------------------------
-        // 27. Inspect result after clicking Submit
+        // 28. Inspect result after clicking Submit
         // --------------------------------------------------
 
         await page
             .waitForNetworkIdle({ idleTime: 1000, timeout: 10000 })
-            .catch(() => {});
+            .catch(() => { });
 
         console.log("\nChecking page after Submit click...");
 
@@ -996,143 +1060,61 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         console.log(pageResult.pageText);
 
         // --------------------------------------------------
-        // 28. Generate PDF report for this user
+        // 29. Save final screenshot and metadata
         // --------------------------------------------------
 
-        console.log("\nGenerating signup report...");
+        console.log("\nSaving final screenshot...");
+
+        await screenshots.capture(page, "final-submission");
 
         const hasErrors = pageResult.errors.length > 0;
 
-        let screenshot = null;
+        metadata.status = hasErrors
+            ? "COMPLETED WITH VISIBLE ERRORS"
+            : "SUCCESS";
 
-        try {
-            screenshot = await page.screenshot({ type: "png" });
-        } catch (error) {
-            console.log("Could not capture screenshot:", error.message);
-        }
+        metadata.finishedAt = new Date().toISOString();
+        metadata.finalUrl = pageResult.url;
+        metadata.pageTitle = pageResult.title;
+        metadata.pageErrors = pageResult.errors;
+        metadata.pageText = pageResult.pageText;
 
-        const checkedLabels = (states, key) =>
-            states
-                .filter((item) => item.checked === "true")
-                .map((item) => item[key])
-                .join(", ") || "None";
+        screenshots.saveMetadata(metadata);
 
-        const reportPath = await generateReport(
-            {
-                status: hasErrors
-                    ? "COMPLETED WITH VISIBLE ERRORS"
-                    : "SUCCESS",
-                startedAt: startedAt.toLocaleString(),
-                finishedAt: new Date().toLocaleString(),
-                finalUrl: pageResult.url,
-                screenshot,
-                sections: [
-                    {
-                        title: "1. Account",
-                        rows: [
-                            ["First name", userData.firstName],
-                            ["Last name", userData.lastName],
-                            ["Email (Mail.tm)", userData.email],
-                            ["Phone number", userData.phoneNumber],
-                            ["Password", userData.password],
-                            ["OTP used", otp],
-                        ],
-                    },
-                    {
-                        title: "2. Agency Details",
-                        rows: [
-                            ["Agency name", agencyData.agency_name],
-                            ["Role in agency", agencyData.role_in_agency],
-                            ["Agency email", agencyData.agency_email],
-                            ["Website", `https://${agencyData.agency_website}`],
-                            ["Address", agencyData.agency_address],
-                            ["Region of operation", selectedRegion],
-                        ],
-                    },
-                    {
-                        title: "3. Professional Experience",
-                        rows: [
-                            ["Years of experience", selectedYears],
-                            [
-                                "Students recruited annually",
-                                experienceData.number_of_students_recruited_annually,
-                            ],
-                            ["Focus area", experienceData.focus_area],
-                            [
-                                "Success metric (%)",
-                                experienceData.success_metrics,
-                            ],
-                            [
-                                "Services provided",
-                                checkedLabels(serviceStates, "service"),
-                            ],
-                        ],
-                    },
-                    {
-                        title: "4. Verification and Preferences",
-                        rows: [
-                            [
-                                "Business registration no.",
-                                registrationNumber,
-                            ],
-                            [
-                                "Certification details",
-                                "ICEF Certified Education Agent",
-                            ],
-                            ["Preferred countries", selectedCountries],
-                            [
-                                "Institution types",
-                                checkedLabels(institutionStates, "type"),
-                            ],
-                            [
-                                "Uploaded document",
-                                `${path.basename(documentPath)} (${fileInputs.length} upload input(s))`,
-                            ],
-                        ],
-                    },
-                    {
-                        title: "Steps completed",
-                        rows: [
-                            ["Mailbox created", "Passed"],
-                            ["Terms accepted", "Passed"],
-                            ["Account form submitted", "Passed"],
-                            ["OTP verified", "Passed"],
-                            ["Agency Details submitted", "Passed"],
-                            ["Professional Experience submitted", "Passed"],
-                            [
-                                "Verification and Preferences submitted",
-                                hasErrors ? "Errors visible" : "Passed",
-                            ],
-                        ],
-                    },
-                    {
-                        title: "Result page",
-                        rows: [
-                            ["Page title", pageResult.title || "(none)"],
-                            [
-                                "Visible errors",
-                                hasErrors
-                                    ? pageResult.errors.join(" | ")
-                                    : "None",
-                            ],
-                        ],
-                    },
-                ],
-            },
-            path.join(__dirname, "reports")
-        );
+        console.log("\nSignup screenshots saved in:");
+        console.log(screenshots.outputDir);
 
-        console.log("Report saved:", reportPath);
+        console.log("\nRegistration form submitted.");
+        console.log("Check the screenshots and metadata.json for the result.");
 
-        console.log("\nRegistration form submitted. Check the page content above for the result.");
-
-        // Keep browser open for manual inspection
         console.log("\nBrowser will remain open for inspection.");
     } catch (error) {
         console.error("\nAutomation failed:");
         console.error(error);
 
-        // Non-zero exit code so shells and CI see the failure
+        metadata.status = "FAILED";
+        metadata.error = error.message;
+        metadata.finishedAt = new Date().toISOString();
+
+        // Capture the page state where the automation failed.
+        if (page && !page.isClosed()) {
+            try {
+                await screenshots.capture(page, "failure-state");
+
+                metadata.failureUrl = page.url();
+            } catch (screenshotError) {
+                console.error(
+                    "Could not capture failure screenshot:",
+                    screenshotError.message
+                );
+            }
+        }
+
+        screenshots.saveMetadata(metadata);
+
+        console.log("\nFailure details saved in:");
+        console.log(screenshots.outputDir);
+
         process.exitCode = 1;
 
         console.log(

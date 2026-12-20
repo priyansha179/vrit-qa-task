@@ -1,0 +1,41 @@
+{
+  "status": "SUCCESS",
+  "startedAt": "2026-12-20T08:58:13.156Z",
+  "user": {
+    "firstName": "Rosemary",
+    "lastName": "Hegmann",
+    "email": "testuser1797757093754@euploading.com",
+    "phoneNumber": "9863587861"
+  },
+  "agency": {
+    "agency_name": "Sauer, Larson and Schimmel",
+    "role_in_agency": "Legacy Accounts Administrator",
+    "agency_email": "testuser1797757093754@euploading.com",
+    "agency_website": "www.avaricious-alb.net",
+    "agency_address": "41117 Elm Street",
+    "region": "Nepal"
+  },
+  "experience": {
+    "number_of_students_recruited_annually": "293",
+    "focus_area": "Undergraduate admissions to Canada",
+    "success_metrics": "79",
+    "years": "5 years"
+  },
+  "errors": [],
+  "verification": {
+    "registrationNumber": "70666274",
+    "certificationDetails": "ICEF Certified Education Agent",
+    "preferredCountries": "Canada",
+    "institutionTypes": [
+      "Universities",
+      "Colleges"
+    ],
+    "uploadedDocument": "business-document-1797757137313.pdf",
+    "uploadInputs": 2
+  },
+  "finishedAt": "2026-12-20T08:59:06.940Z",
+  "finalUrl": "https://authorized-partner.vercel.app/admin/profile",
+  "pageTitle": "Authorized Partner",
+  "pageErrors": [],
+  "pageText": "1\nR\nRosemary\nToggle Sidebar\nAdd New Application\nDashboard\nApplication History\nCourses\nUniversities\nFinance\nLeads Management\nNotices\nSupport Ticket\nStaff\nInsurance\nLogout\nMy Profile\nRH\nPending\nRosemary Hegmann\nSauer, Larson and Schimmel\nPersonal Details\nPayment Details\nOther Details\nPersonal Information\nEdit\nFirst Name\nRosemary\nLast Name\nHegmann\nPhone Number\n+9779863587861\nEmail\ntestuser1797757093754@euploading.com\nAgency Details\nEdit\nAgency Name\nSauer, Larson and Schimmel\nRole In Agency\nLegacy Accounts Administrator\nEmail\ntestuser1797757093754@euploading.com\nWebsite\nhttps://www.avaricious-alb.net\nAddress\n41117 Elm Street\nRegion of Operation\nNepal\nLead Form URL\nInfo\nhttps://authorized-partner.vercel.app/inquiry/Sauer, Larson and Schimmel4185\nCopy\nEdit\nDocuments\nPending\nbusiness-document-1797757137313_iFwaNgu.pdf\nPending\nbusiness-document-1797757137313.pdf\nAdd Documents"
+}
