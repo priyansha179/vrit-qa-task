@@ -1,44 +1,69 @@
-// otp.js
-require("dotenv").config();
 
-async function getOtp() {
-  const token = process.env.MAILTM_TOKEN;
+const BASE_URL = "https://api.mail.tm";
 
-  if (!token) {
-    throw new Error("MAILTM_TOKEN is missing in .env");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function getOtp(token, {
+  timeout = 120000,
+  interval = 5000,
+  after = Date.now()
+} = {}) {
+  const deadline = Date.now() + timeout;
+
+  while (Date.now() < deadline) {
+    const res = await fetch(`${BASE_URL}/messages`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        `Mailbox error: ${res.status} ${await res.text()}`
+      );
+    }
+
+    const data = await res.json();
+    const messages = data["hydra:member"] || [];
+
+    for (const message of messages) {
+      if (new Date(message.createdAt).getTime() < after) {
+        continue;
+      }
+
+      const detailRes = await fetch(
+        `${BASE_URL}/messages/${message.id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!detailRes.ok) continue;
+
+      const detail = await detailRes.json();
+
+      const content = [
+        detail.intro || "",
+        detail.text || "",
+        ...(detail.html || []).map(item =>
+          typeof item === "string" ? item : ""
+        ),
+      ].join(" ");
+
+      const match = content.match(/\b(\d{6})\b/);
+
+      if (match) {
+        return match[1];
+      }
+    }
+
+    console.log("Waiting for OTP email...");
+    await sleep(interval);
   }
 
-  const res = await fetch("https://api.mail.tm/messages", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!res.ok) {
-    throw new Error(`Failed: ${res.status} ${await res.text()}`);
-  }
-
-  const data = await res.json();
-  const messages = data["hydra:member"] || [];
-
-  if (messages.length === 0) {
-    throw new Error("No messages yet");
-  }
-
-  messages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  const latest = messages[0];
-
-  const match = latest.intro.match(/\b(\d{6})\b/);
-  if (!match) {
-    throw new Error("No 6-digit OTP found in intro");
-  }
-
-  return match[1];
-}
-
-// Run only when executed directly: `node otp.js`
-if (require.main === module) {
-  getOtp()
-    .then((otp) => console.log("OTP:", otp))
-    .catch((err) => console.error(err.message));
+  throw new Error("OTP timeout: No verification code received.");
 }
 
 module.exports = { getOtp };

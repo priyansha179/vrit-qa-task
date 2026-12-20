@@ -1,40 +1,52 @@
+
+const BASE_URL = "https://api.mail.tm";
+
 async function createMailbox() {
-    // 1. Get an available domain
-    const domRes = await fetch("https://api.mail.tm/domains");
+    const domRes = await fetch(`${BASE_URL}/domains`);
+
     if (!domRes.ok) {
-        throw new Error(`Failed to fetch domains: ${domRes.status} ${await domRes.text()}`);
+        throw new Error(`Domain error: ${domRes.status}`);
     }
+
     const domData = await domRes.json();
-    const domain = domData["hydra:member"][0]?.domain;
-    if (!domain) throw new Error("No available domain returned");
+    const domain = domData["hydra:member"]?.[0]?.domain;
 
-    // 2. Create account
+    if (!domain) {
+        throw new Error("No available Mail.tm domain.");
+    }
+
     const address = `testuser${Date.now()}@${domain}`;
-    const password = "YourStrongPass123!";
+    const password = `Test${Date.now()}@Secure`;
 
-    const accRes = await fetch("https://api.mail.tm/accounts", {
+    const accRes = await fetch(`${BASE_URL}/accounts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ address, password }),
     });
+
     if (!accRes.ok) {
-        throw new Error(`Failed to create account: ${accRes.status} ${await accRes.text()}`);
+        throw new Error(
+            `Account creation failed: ${accRes.status} ${await accRes.text()}`
+        );
     }
+
     const account = await accRes.json();
 
-    // 3. Get token
-    const tokRes = await fetch("https://api.mail.tm/token", {
+    const tokRes = await fetch(`${BASE_URL}/token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ address, password }),
     });
+
     if (!tokRes.ok) {
-        throw new Error(`Failed to get token: ${tokRes.status} ${await tokRes.text()}`);
+        throw new Error(
+            `Token error: ${tokRes.status} ${await tokRes.text()}`
+        );
     }
+
     const { token } = await tokRes.json();
 
     return {
-        domain,
         address,
         password,
         accountId: account.id,
@@ -42,16 +54,4 @@ async function createMailbox() {
     };
 }
 
-async function main() {
-    try {
-        const mailbox = await createMailbox();
-        console.log("Domain:  ", mailbox.domain);
-        console.log("Address: ", mailbox.address);
-        console.log("Password:", mailbox.password);
-        console.log("Token:   ", mailbox.token);
-    } catch (err) {
-        console.error(err.message);
-    }
-}
-
-main();
+module.exports = { createMailbox };
